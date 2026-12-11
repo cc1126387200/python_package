@@ -8,6 +8,7 @@ on:
 
 jobs:
   build-mac:
+    # 默认打包 Apple Silicon (M1/M2/M3/M4) 版本；若目标 Mac 为旧款 Intel 芯片，请改为 macos-26-intel
     runs-on: macos-latest
 
     steps:
@@ -19,15 +20,30 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: 安装依赖并打包
+      - name: 安装依赖
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          pip install pyinstaller
-          pyinstaller --noconfirm --windowed overlay_demo.py
+          pip install PySide6 openai pynput pyobjc-framework-Cocoa pyinstaller
 
-      - name: 上传打包产物
+      - name: 使用 PyInstaller 打包 .app
+        run: |
+          pyinstaller --noconfirm --clean --windowed \
+            --name "DesktopAIAssistant" \
+            --hidden-import=AppKit \
+            --hidden-import=pynput.keyboard._darwin \
+            --hidden-import=pynput.mouse._darwin \
+            overlay_demo.py
+
+      - name: 本地自签名并封装为 DMG 镜像
+        run: |
+          codesign --force --deep --sign - "dist/DesktopAIAssistant.app"
+          hdiutil create -volname "DesktopAIAssistant" \
+            -srcfolder "dist/DesktopAIAssistant.app" \
+            -ov -format UDZO \
+            "dist/DesktopAIAssistant-macOS.dmg"
+
+      - name: 上传 DMG 安装包
         uses: actions/upload-artifact@v7
         with:
-          name: macos-build-artifact
-          path: dist/
+          name: DesktopAIAssistant-macOS-DMG
+          path: dist/DesktopAIAssistant-macOS.dmg
