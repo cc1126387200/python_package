@@ -917,7 +917,19 @@ def hide_macos_dock_icon() -> None:
     except Exception:
         pass
 
-
+MAC_VK_MAP: dict[int, str] = {
+    0x00: "a", 0x01: "s", 0x02: "d", 0x03: "f", 0x04: "h", 0x05: "g",
+    0x06: "z", 0x07: "x", 0x08: "c", 0x09: "v", 0x0B: "b", 0x0C: "q",
+    0x0D: "w", 0x0E: "e", 0x0F: "r", 0x10: "y", 0x11: "t", 0x12: "1",
+    0x13: "2", 0x14: "3", 0x15: "4", 0x16: "6", 0x17: "5", 0x18: "=",
+    0x19: "9", 0x1A: "7", 0x1B: "-", 0x1C: "8", 0x1D: "0", 0x1E: "]",
+    0x1F: "o", 0x20: "u", 0x21: "[", 0x22: "i", 0x23: "p", 0x25: "l",
+    0x26: "j", 0x28: "k", 0x2D: "n", 0x2E: "m", 0x30: "tab", 0x31: "space",
+    0x7A: "f1", 0x78: "f2", 0x63: "f3", 0x76: "f4", 0x60: "f5", 0x61: "f6",
+    0x62: "f7", 0x64: "f8", 0x65: "f9", 0x6D: "f10", 0x67: "f11", 0x6F: "f12",
+    0x73: "home", 0x74: "pageup", 0x77: "end", 0x79: "pagedown",
+    0x7B: "left", 0x7C: "right", 0x7D: "down", 0x7E: "up",
+}
 # ========================== 跨平台自定义全局快捷键与滚轮监听 ==========================
 class GlobalHotkeyManager(QObject):
     """支持运行时动态修改快捷键与全局鼠标滚轮监听的跨平台管理器。"""
@@ -1015,28 +1027,37 @@ class GlobalHotkeyManager(QObject):
             )
 
     @staticmethod
+    @staticmethod
     def _normalize_pynput_key(key) -> str | None:
         K = pynput_keyboard.Key
-        if key in (K.ctrl, K.ctrl_l, K.ctrl_r):
+
+        def _keys(*names: str) -> tuple:
+            return tuple(getattr(K, n) for n in names if hasattr(K, n))
+
+        if key in _keys("ctrl", "ctrl_l", "ctrl_r"):
             return "ctrl"
-        if key in (K.alt, K.alt_l, K.alt_r, K.alt_gr):
+        if key in _keys("alt", "alt_l", "alt_r", "alt_gr"):
             return "alt"
-        if key in (K.shift, K.shift_l, K.shift_r):
+        if key in _keys("shift", "shift_l", "shift_r"):
             return "shift"
-        if key in (K.cmd, K.cmd_l, K.cmd_r):
+        if key in _keys("cmd", "cmd_l", "cmd_r"):
             return "cmd" if IS_MACOS else "win"
 
         special_map = {
-            K.up: "up",
-            K.down: "down",
-            K.left: "left",
-            K.right: "right",
-            K.space: "space",
-            K.tab: "tab",
-            K.home: "home",
-            K.end: "end",
-            K.page_up: "pageup",
-            K.page_down: "pagedown",
+            getattr(K, attr): token
+            for attr, token in (
+                ("up", "up"),
+                ("down", "down"),
+                ("left", "left"),
+                ("right", "right"),
+                ("space", "space"),
+                ("tab", "tab"),
+                ("home", "home"),
+                ("end", "end"),
+                ("page_up", "pageup"),
+                ("page_down", "pagedown"),
+            )
+            if hasattr(K, attr)
         }
         if key in special_map:
             return special_map[key]
@@ -1046,28 +1067,32 @@ class GlobalHotkeyManager(QObject):
 
         vk = getattr(key, "vk", None)
         if isinstance(vk, int):
-            if 0x41 <= vk <= 0x5A:
-                return chr(vk).lower()
-            if 0x30 <= vk <= 0x39:
-                return chr(vk)
-            if 0x70 <= vk <= 0x7B:
-                return f"f{vk - 0x70 + 1}"
-            vk_special = {
-                0x21: "pageup",
-                0x22: "pagedown",
-                0x23: "end",
-                0x24: "home",
-                0x25: "left",
-                0x26: "up",
-                0x27: "right",
-                0x28: "down",
-                0xBB: "=",
-                0xBD: "-",
-                0xDB: "[",
-                0xDD: "]",
-            }
-            if vk in vk_special:
-                return vk_special[vk]
+            if IS_MACOS:
+                if vk in MAC_VK_MAP:
+                    return MAC_VK_MAP[vk]
+            else:
+                if 0x41 <= vk <= 0x5A:
+                    return chr(vk).lower()
+                if 0x30 <= vk <= 0x39:
+                    return chr(vk)
+                if 0x70 <= vk <= 0x7B:
+                    return f"f{vk - 0x70 + 1}"
+                vk_special = {
+                    0x21: "pageup",
+                    0x22: "pagedown",
+                    0x23: "end",
+                    0x24: "home",
+                    0x25: "left",
+                    0x26: "up",
+                    0x27: "right",
+                    0x28: "down",
+                    0xBB: "=",
+                    0xBD: "-",
+                    0xDB: "[",
+                    0xDD: "]",
+                }
+                if vk in vk_special:
+                    return vk_special[vk]
 
         char = getattr(key, "char", None)
         if isinstance(char, str) and len(char) == 1:
