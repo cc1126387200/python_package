@@ -3,7 +3,7 @@
 
 依赖：
     pip install PySide6 openai pynput
-    # macOS 可选（用于隐藏 Dock 图标、全屏空间置顶）：
+    # macOS 可选（用于隐藏 Dock 图标）：
     pip install pyobjc-framework-Cocoa
 
 默认快捷键（均可在托盘右键 -> 设置 -> 快捷键中自定义）：
@@ -843,7 +843,7 @@ def create_tray_icon() -> QIcon:
 
 # ========================== 平台特定窗口增强 ==========================
 def apply_platform_overlay_tweaks(widget: QWidget) -> None:
-    """按操作系统补充底层窗口属性，确保鼠标穿透、绝不抢焦点、全屏可见。"""
+    """按操作系统补充底层窗口属性，确保鼠标穿透、绝不抢焦点、失焦不隐藏、全屏可见。"""
     if IS_WINDOWS:
         try:
             user32 = ctypes.windll.user32
@@ -868,25 +868,38 @@ def apply_platform_overlay_tweaks(widget: QWidget) -> None:
 
     elif IS_MACOS:
         try:
-            from AppKit import (  # type: ignore
-                NSApp,
-                NSFloatingWindowLevel,
-                NSWindowCollectionBehaviorCanJoinAllSpaces,
-                NSWindowCollectionBehaviorFullScreenAuxiliary,
-                NSWindowCollectionBehaviorStationary,
-            )
+            objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.dylib")
+            objc.sel_registerName.restype = ctypes.c_void_p
+            objc.sel_registerName.argtypes = [ctypes.c_char_p]
 
-            for ns_win in NSApp.windows():
-                if ns_win.title() == "OverlayWindow":
-                    ns_win.setIgnoresMouseEvents_(True)
-                    ns_win.setLevel_(NSFloatingWindowLevel)
-                    ns_win.setCollectionBehavior_(
-                        NSWindowCollectionBehaviorCanJoinAllSpaces
-                        | NSWindowCollectionBehaviorStationary
-                        | NSWindowCollectionBehaviorFullScreenAuxiliary
-                    )
-        except ImportError:
-            pass
+            msg_void_p = ctypes.CFUNCTYPE(
+                ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
+            )(("objc_msgSend", objc))
+            msg_set_bool = ctypes.CFUNCTYPE(
+                None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool
+            )(("objc_msgSend", objc))
+            msg_set_long = ctypes.CFUNCTYPE(
+                None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long
+            )(("objc_msgSend", objc))
+
+            ns_view = int(widget.winId())
+            if not ns_view:
+                return
+            ns_win = msg_void_p(ns_view, objc.sel_registerName(b"window"))
+            if not ns_win:
+                return
+
+            # 1. 关闭“应用失焦自动隐藏”（解决切窗口后消失的核心）
+            msg_set_bool(ns_win, objc.sel_registerName(b"setHidesOnDeactivate:"), False)
+            # 2. 鼠标事件完全穿透
+            msg_set_bool(ns_win, objc.sel_registerName(b"setIgnoresMouseEvents:"), True)
+            # 3. 置顶层级：NSStatusWindowLevel (25)，高于普通与浮动窗口
+            msg_set_long(ns_win, objc.sel_registerName(b"setLevel:"), 25)
+            # 4. 跨桌面可见 + 静止 + 全屏应用上方可见
+            # CanJoinAllSpaces(1) | Stationary(16) | FullScreenAuxiliary(256)
+            msg_set_long(
+                ns_win, objc.sel_registerName(b"setCollectionBehavior:"), 1 | 16 | 256
+            )
         except Exception as exc:
             print(f"Warning: macOS overlay tweak failed: {exc}", file=sys.stderr)
 
@@ -1553,6 +1566,9 @@ class OverlayWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        if IS_MACOS:
+            # 防止 macOS Tool 窗口在应用失焦时自动隐藏
+            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow, True)
 
         self.sync_geometry()
 
@@ -1573,6 +1589,8 @@ class OverlayWindow(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         apply_platform_overlay_tweaks(self)
+        if IS_MACOS:
+            QTimer.singleShot(0, lambda: apply_platform_overlay_tweaks(self))
 
     def _tick_demo(self) -> None:
         self._demo_step = (self._demo_step + 4) % 180
