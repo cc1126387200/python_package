@@ -1,0 +1,32 @@
+name: Build macOS App
+
+on:
+  workflow_dispatch: # 允许在 GitHub 网页端手动点击运行
+  push:
+    tags:
+      - 'v*' # 推送类似 v1.0.0 的版本标签时自动打包
+
+jobs:
+  build-mac:
+    # macos-latest 默认为 Apple Silicon (arm64) 的 macOS 26；如需 Intel (x64) 架构请改为 macos-26-intel
+    runs-on: macos-latest
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v7
+
+      - name: 配置构建环境（按实际语言替换）
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 安装依赖并打包
+        run: |
+          npm ci
+          npm run build
+
+      - name: 上传打包产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-build-artifact
+          path: dist/ # 替换为你的项目实际输出目录或文件路径
